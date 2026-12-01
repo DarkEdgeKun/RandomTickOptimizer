@@ -32,7 +32,8 @@ jobs:
       - run: xmake repo -u
 
       # ✅ 修复：移除所有 --target_type 参数
-      - run: xmake f -a x64 -m release -p windows -v -y -vD
+      # runner 上的 MSVC STL 会拒绝过旧的 clang，这里显式指定 msvc 工具链编译依赖包
+      - run: xmake f -a x64 -m release -p windows --toolchain=msvc -v -y -vD
 
       # ✅ 修复：移除所有 --target_type 参数
       - run: xmake -v -y -vD
