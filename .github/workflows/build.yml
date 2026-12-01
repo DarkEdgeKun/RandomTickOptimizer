@@ -33,12 +33,16 @@ jobs:
 
       # ✅ 修复：移除所有 --target_type 参数
       # runner 上的 MSVC STL 会拒绝过旧的 clang，这里显式指定 msvc 工具链编译依赖包
-      # windows-latest 现在带的是 VS18(MSVC 14.52) 的 STL，它会拒绝 Clang < 22；
-      # 镜像自带的 LLVM 却更旧，所以这里显式装 LLVM 23 并放到 PATH 最前面。
+      # windows-latest 现在是 VS18(MSVC 14.52) 的 STL，它要求 Clang >= 22，
+      # 而镜像自带的 clang 太旧，所以这里手动装 LLVM 23。
       - name: Install LLVM 23
+        shell: pwsh
         run: |
-          choco install llvm --version=23.1.6 -y --no-progress
-          echo "LLVM23=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/clang+llvm-23.1.6-x86_64-pc-windows-msvc.tar.xz" -OutFile llvm.tar.xz
+          & "C:\Program Files\7-Zip\7z.exe" x llvm.tar.xz -y | Out-Null
+          & "C:\Program Files\7-Zip\7z.exe" x llvm.tar -oC:\LLVM23 -y | Out-Null
+          "C:\LLVM23\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          & "C:\LLVM23\bin\clang-cl.exe" --version
 
       - run: xmake f -a x64 -m release -p windows --toolchain=clang-cl -v -y -vD
 
