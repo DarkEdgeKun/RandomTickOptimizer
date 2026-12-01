@@ -33,7 +33,8 @@ jobs:
 
       # ✅ 修复：移除所有 --target_type 参数
       # runner 上的 MSVC STL 会拒绝过旧的 clang，这里显式指定 msvc 工具链编译依赖包
-      - run: xmake f -a x64 -m release -p windows --toolchain=msvc -v -y -vD
+      # runner 预装的 clang 版本与新 MSVC STL 不兼容，强制用 MSVC 自带 cl.exe 编译依赖包
+      - run: xmake f -a x64 -m release -p windows --toolchain=msvc --cc=cl.exe --cxx=cl.exe -v -y -vD
 
       # ✅ 修复：移除所有 --target_type 参数
       - run: xmake -v -y -vD
