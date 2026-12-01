@@ -33,8 +33,9 @@ jobs:
 
       # ✅ 修复：移除所有 --target_type 参数
       # runner 上的 MSVC STL 会拒绝过旧的 clang，这里显式指定 msvc 工具链编译依赖包
-      # runner 预装的 clang 版本与新 MSVC STL 不兼容，强制用 MSVC 自带 cl.exe 编译依赖包
-      - run: xmake f -a x64 -m release -p windows --toolchain=msvc --cc=cl.exe --cxx=cl.exe -v -y -vD
+      # runner 的 clang-cl 默认按 C++14 处理，导致 cpr 的 <filesystem> 探测失败；
+      # 显式补 -std=c++20 并把 same flags 传给依赖包。
+      - run: xmake f -a x64 -m release -p windows --toolchain=clang-cl --cxflags="-std=c++20" --cxxflags="-std=c++20" -v -y -vD
 
       # ✅ 修复：移除所有 --target_type 参数
       - run: xmake -v -y -vD
