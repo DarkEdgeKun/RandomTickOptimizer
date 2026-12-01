@@ -7,8 +7,10 @@
 #include "ll/api/io/LoggerRegistry.h"
 #include "mc/world/level/BlockSource.h"
 #include "mc/world/level/Level.h"
+#include "mc/world/level/Tick.h"
 #include "mc/world/level/chunk/LevelChunk.h"
 #include <filesystem>
+#include <functional>
 #include <chrono>
 #include <atomic>
 #include <algorithm>
@@ -29,6 +31,8 @@ static std::atomic<uint64_t> processedCount{0};
 static uint64_t         lastGameTick{0};
 static std::atomic<int> budgetRemaining{0};
 static int              dynBudgetPerTick{20};
+
+using SpawnerCallback = ::std::function<void()>;
 
 // ── 工具函数 ──────────────────────────────────────────────
 
@@ -52,24 +56,27 @@ ll::io::Logger& logger() {
 }
 
 // ── Hook ──────────────────────────────────────────────────
-
+// BDS 26.60 起 LevelChunk::tickBlocks 已不存在，随机刻被并入：
+//   MCAPI void LevelChunk::tickImpl(BlockSource& tickRegion, Tick const& tick, std::function<void()> spawnerCallback)
 LL_TYPE_INSTANCE_HOOK(
-    ChunkTickBlocksHook,
+    ChunkTickHook,
     ll::memory::HookPriority::Normal,
     LevelChunk,
-    &LevelChunk::tickBlocks,
+    &LevelChunk::tickImpl,
     void,
-    ::BlockSource& region
+    ::BlockSource& region,
+    ::Tick const&  tick,
+    SpawnerCallback spawnerCallback
 ) {
     if (!pluginEnabled.load(std::memory_order_relaxed) || !config.enabled) {
-        origin(region);
+        origin(region, tick, ::std::move(spawnerCallback));
         return;
     }
 
     totalTickCount.fetch_add(1, std::memory_order_relaxed);
 
     if (config.budgetEnabled) {
-        uint64_t currentTick = region.getLevel().getCurrentTick().tickID;
+        uint64_t currentTick = tick.tickID;
         if (currentTick != lastGameTick) {
             lastGameTick = currentTick;
             budgetRemaining.store(dynBudgetPerTick, std::memory_order_relaxed);
@@ -82,7 +89,7 @@ LL_TYPE_INSTANCE_HOOK(
     }
 
     processedCount.fetch_add(1, std::memory_order_relaxed);
-    origin(region);
+    origin(region, tick, ::std::move(spawnerCallback));
 }
 
 // ── Level::tick Hook：测耗时动态调整预算 ─────────────────
@@ -109,7 +116,7 @@ LL_TYPE_INSTANCE_HOOK(
     if (elapsed > config.targetTickMs) {
         dynBudgetPerTick = std::max(1, dynBudgetPerTick - config.budgetStep);
     } else {
-        dynBudgetPerTick += config.budgetStep;
+        dynBudgetPerTick = std::min(config.maxBudget, dynBudgetPerTick + config.budgetStep);
     }
 }
 
@@ -133,7 +140,7 @@ void startStatsTask() {
                     : 0.0f;
 
                 logger().info(
-                    "ChunkTickBlocks | dynBudget={} | total={} | processed={} | skipped={} ({:.1f}%)",
+                    "ChunkTick(tickImpl) | dynBudget={} | total={} | processed={} | skipped={} ({:.1f}%)",
                     dynBudgetPerTick, total, processed, skipped, skipPct
                 );
 
@@ -159,8 +166,8 @@ bool PluginImpl::load() {
         saveConfig();
     }
     logger().info(
-        "Loaded. budgetEnabled={}, targetTickMs={}, budgetStep={}",
-        config.budgetEnabled, config.targetTickMs, config.budgetStep
+        "Loaded. budgetEnabled={}, targetTickMs={}, budgetStep={}, maxBudget={}",
+        config.budgetEnabled, config.targetTickMs, config.budgetStep, config.maxBudget
     );
     return true;
 }
@@ -168,7 +175,7 @@ bool PluginImpl::load() {
 bool PluginImpl::enable() {
     pluginEnabled.store(true, std::memory_order_relaxed);
 
-    dynBudgetPerTick = config.budgetStep * 10;
+    dynBudgetPerTick = std::min(config.maxBudget, config.budgetStep * 10);
 
     totalTickCount.store(0, std::memory_order_relaxed);
     skippedByBudget.store(0, std::memory_order_relaxed);
@@ -177,16 +184,29 @@ bool PluginImpl::enable() {
     budgetRemaining.store(dynBudgetPerTick, std::memory_order_relaxed);
 
     if (!hookInstalled.load(std::memory_order_relaxed)) {
-        ChunkTickBlocksHook::hook();
-        LevelTickHook::hook();
+        int chunkRc = ChunkTickHook::hook();
+        int levelRc = LevelTickHook::hook();
         hookInstalled.store(true, std::memory_order_relaxed);
-        logger().info("Hooks installed");
+
+        if (chunkRc == 0) {
+            logger().info("Hook installed: LevelChunk::tickImpl");
+        } else {
+            logger().error(
+                "Failed to hook LevelChunk::tickImpl (code={}), the random-tick budget will not work",
+                chunkRc
+            );
+        }
+        if (levelRc == 0) {
+            logger().info("Hook installed: Level::$tick");
+        } else {
+            logger().warn("Failed to hook Level::$tick (code={}), budget will stay static", levelRc);
+        }
     }
 
     startStatsTask();
     logger().info(
-        "Enabled. initBudget={}, targetTickMs={}",
-        dynBudgetPerTick, config.targetTickMs
+        "Enabled. initBudget={}, targetTickMs={}, budgetEnabled={}",
+        dynBudgetPerTick, config.targetTickMs, config.budgetEnabled
     );
     return true;
 }
@@ -195,7 +215,7 @@ bool PluginImpl::disable() {
     pluginEnabled.store(false, std::memory_order_relaxed);
 
     if (hookInstalled.load(std::memory_order_relaxed)) {
-        ChunkTickBlocksHook::unhook();
+        ChunkTickHook::unhook();
         LevelTickHook::unhook();
         hookInstalled.store(false, std::memory_order_relaxed);
         logger().info("Hooks uninstalled");

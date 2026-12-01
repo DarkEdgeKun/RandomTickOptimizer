@@ -8,14 +8,19 @@
 namespace random_tick_optimizer {
 
 struct Config {
-    int  version          = 3;
+    // 配置版本。4 = 适配 BDS 26.60 / LeviLamina 26.60.x（随机刻入口改为 LevelChunk::tickImpl）
+    int  version          = 4;
     bool enabled          = true;
     bool debug            = false;
     int  statsIntervalSec = 5;
 
-    bool budgetEnabled = true;
+    // 26.60 起 Minecraft 把「区块随机刻」并进了 LevelChunk::tickImpl，
+    // 该函数同时还负责方块实体、刷怪等逻辑，跳过它会连带跳过这些内容，
+    // 因此这里默认关闭「跳过」，只做统计；确认风险后再手动打开。
+    bool budgetEnabled = false;
     int  targetTickMs  = 50;
     int  budgetStep    = 2;
+    int  maxBudget     = 256;
 };
 
 Config&         getConfig();
