@@ -42,7 +42,9 @@ jobs:
           & "C:\Program Files\7-Zip\7z.exe" x llvm.tar.xz -y | Out-Null
           & "C:\Program Files\7-Zip\7z.exe" x llvm.tar -oC:\LLVM23 -y | Out-Null
           "C:\LLVM23\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-          & "C:\LLVM23\bin\clang-cl.exe" --version
+          $bin = (Get-ChildItem C:\LLVM23 -Recurse -Filter clang-cl.exe | Select-Object -First 1).DirectoryName
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append
+          & "$bin\clang-cl.exe" --version
 
       - run: xmake f -a x64 -m release -p windows --toolchain=clang-cl -v -y -vD
 
