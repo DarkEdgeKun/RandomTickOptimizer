@@ -33,11 +33,15 @@ jobs:
 
       # ✅ 修复：移除所有 --target_type 参数
       # runner 上的 MSVC STL 会拒绝过旧的 clang，这里显式指定 msvc 工具链编译依赖包
-      # runner 的 clang-cl 默认按 C++14 处理，导致 cpr 的 <filesystem> 探测失败；
-      # 显式补 -std=c++20 并把 same flags 传给依赖包。
-      - run: xmake f -a x64 -m release -p windows --toolchain=clang-cl --cxflags="-std=c++20" --cxxflags="-std=c++20" -v -y -vD
+      # windows-latest 现在带的是 VS18(MSVC 14.52) 的 STL，它会拒绝 Clang < 22；
+      # 镜像自带的 LLVM 却更旧，所以这里显式装 LLVM 23 并放到 PATH 最前面。
+      - name: Install LLVM 23
+        run: |
+          choco install llvm --version=23.1.6 -y --no-progress
+          echo "LLVM23=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
-      # ✅ 修复：移除所有 --target_type 参数
+      - run: xmake f -a x64 -m release -p windows --toolchain=clang-cl -v -y -vD
+
       - run: xmake -v -y -vD
 
       - uses: actions/upload-artifact@v6
